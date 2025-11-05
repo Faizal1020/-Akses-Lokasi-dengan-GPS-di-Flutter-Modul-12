@@ -1,7 +1,10 @@
+// e. Import paket yang dibutuhkan
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
-import 'package:getx_app/view/home.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geocoding/geocoding.dart';
 
+// f. Buat kelas MyApp menggunakan MaterialApp dan jadikan LocationScreen sebagai halaman utama
 void main() {
   runApp(const MyApp());
 }
@@ -11,14 +14,178 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GetMaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Tasbih Digital GetX',
+    return MaterialApp(
+      title: 'Lokasi Saya',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
-        useMaterial3: true,
+        primarySwatch: Colors.indigo,
+        textTheme: GoogleFonts.poppinsTextTheme(
+          Theme.of(context).textTheme,
+        ),
       ),
-      home: const Home(),
+      home: const LocationScreen(),
+    );
+  }
+}
+
+// g. Buat kelas LocationScreen sebagai turunan StatefulWidget
+//    dan tambahkan variabel untuk menyimpan data lokasi, status loading, dan pesan error
+class LocationScreen extends StatefulWidget {
+  const LocationScreen({super.key});
+
+  @override
+  State<LocationScreen> createState() => _LocationScreenState();
+}
+
+class _LocationScreenState extends State<LocationScreen> {
+  String? _kecamatan;
+  String? _kota;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  Future<void> _getLocation() async {
+    // 1. Set status loading dan reset data
+    setState(() {
+      _isLoading = true; // Menandai aplikasi sedang memproses lokasi
+      _errorMessage = null; // Menghapus pesan error sebelumnya
+      _kecamatan = null; // Menghapus data kecamatan sebelumnya
+      _kota = null; // Menghapus data kota sebelumnya
+    });
+
+    try {
+      // 2. Cek apakah layanan lokasi (GPS) aktif
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        throw Exception('Layanan lokasi tidak aktif. Mohon aktifkan GPS.');
+      }
+
+      // 3. Periksa izin akses lokasi
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          throw Exception('Izin lokasi ditolak oleh pengguna.');
+        }
+      }
+      if (permission == LocationPermission.deniedForever) {
+        throw Exception(
+          'Izin lokasi ditolak permanen. Ubah perizinan di pengaturan aplikasi.',
+        );
+      }
+
+      // 4. Ambil posisi perangkat saat ini
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high, // Presisi tinggi
+      );
+
+      // 5. Reverse geocoding (koordinat -> alamat)
+      final placemarks = await placemarkFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+
+      if (placemarks.isNotEmpty) {
+        final place = placemarks.first;
+        if (!mounted) return;
+        setState(() {
+          _kecamatan = place.subLocality; // biasa berisi kel./kec.
+          _kota = place.subAdministrativeArea; // biasanya kota/kab.
+        });
+      } else {
+        throw Exception('Tidak dapat menemukan informasi alamat.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.toString().replaceAll('Exception: ', '');
+      });
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Lokasi Saya',
+          style: TextStyle(color: Colors.white),
+        ),
+        backgroundColor: const Color(0xFF1A237E),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(10.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Card(
+              elevation: 4.0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.0),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 32.0,
+                  horizontal: 18.0,
+                ),
+                child: _isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : (_errorMessage != null)
+                        ? Text(
+                            _errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.red),
+                          )
+                        : (_kecamatan == null && _kota == null)
+                            ? const Text(
+                                'Tekan tombol untuk menampilkan lokasi.',
+                                textAlign: TextAlign.center,
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Kelurahan/Kecamatan: ${_kecamatan ?? "-"}',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Kota: ${_kota ?? "-"}',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+              ),
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton(
+              onPressed: _isLoading ? null : _getLocation,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1A237E),
+                padding: const EdgeInsets.symmetric(vertical: 16.0),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12.0),
+                ),
+                elevation: 5.0,
+              ),
+              child: const Text(
+                'TAMPILKAN LOKASI SAAT INI',
+                style: TextStyle(fontSize: 16, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
